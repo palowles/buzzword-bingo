@@ -218,27 +218,27 @@
                             <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">3. Buzzword Deck</label>
                             <p class="text-xs text-slate-400 mt-0.5">Select a theme or customize your own meeting clichés.</p>
                         </div>
-                        <span id="wordCountBadge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">
+                        <span id="wordCountBadge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 shrink-0">
                             30 words (min 24)
                         </span>
                     </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-                        <select id="selectDeckPreset" class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <div class="space-y-3 mb-4">
+                        <select id="selectDeckPreset" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
                             <option value="classic">Deck: Corporate Classic</option>
                             <option value="agile">Deck: Tech &amp; Agile</option>
                             <option value="townhall">Deck: All-Hands Townhall</option>
                         </select>
 
-                        <div class="flex gap-2">
-                            <input id="inputNewWord" type="text" placeholder="Add custom buzzword..." class="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                            <button id="btnAddWord" type="button" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold transition">
+                        <div class="flex gap-2 w-full">
+                            <input id="inputNewWord" type="text" placeholder="Add custom buzzword..." class="min-w-0 flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <button id="btnAddWord" type="button" class="shrink-0 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold transition cursor-pointer">
                                 Add
                             </button>
                         </div>
                     </div>
 
-                    <div id="wordListContainer" class="flex-1 max-h-80 overflow-y-auto p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap gap-2 content-start">
+                    <div id="wordListContainer" class="flex-1 min-h-[16rem] max-h-[24rem] overflow-y-auto p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap gap-2 content-start">
                         <!-- Word tags injected dynamically -->
                     </div>
                 </div>
