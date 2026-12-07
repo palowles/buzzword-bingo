@@ -75,9 +75,6 @@
                 <span id="connectionBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
                     <span class="w-2 h-2 rounded-full bg-amber-500"></span> <span class="hidden xs:inline">Local Tab</span> Sync
                 </span>
-                <button id="btnHostingGuide" type="button" class="text-xs sm:text-sm font-semibold text-slate-600 hover:text-indigo-600 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 transition whitespace-nowrap">
-                    Guide
-                </button>
             </div>
         </div>
     </header>
@@ -97,7 +94,7 @@
                     Turn Corporate Jargon into a <span class="text-indigo-600">Multiplayer Game.</span>
                 </h1>
                 <p class="mt-4 text-base sm:text-lg text-slate-600 max-w-2xl mx-auto">
-                    Generate unique 5×5 bingo cards for your team. Play live on phones and laptops with instant winner alerts, or print crisp 1-per-page cards for the conference room.
+                    Generate unique 5×5 bingo cards for your team and play live across phones and laptops with instant winner alerts.
                 </p>
             </div>
 
@@ -366,25 +363,6 @@
         </div>
     </div>
 
-    <!-- Free GitHub + Vercel + Firebase Hosting Guide Modal -->
-    <div id="modalHosting" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm items-center justify-center p-4">
-        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-xl border border-slate-200 max-h-[85vh] overflow-y-auto">
-            <div class="flex items-center justify-between mb-4">
-                <h3 class="text-lg font-extrabold text-slate-900">Free Cross-Device Setup (GitHub + Vercel)</h3>
-                <button id="btnCloseHosting" type="button" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
-            </div>
-            <ol class="space-y-3 text-sm text-slate-600 list-decimal list-inside">
-                <li><strong>Create a Free Firebase Project:</strong> Go to <span class="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">console.firebase.google.com</span> (Spark plan is $0/mo).</li>
-                <li><strong>Enable Firestore &amp; Anonymous Auth:</strong> Turn on <em>Cloud Firestore</em> (in test mode) and enable <em>Anonymous</em> sign-in under Authentication.</li>
-                <li><strong>Paste Config:</strong> Copy your web app <span class="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">firebaseConfig</span> object into <span class="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">CUSTOM_FIREBASE_CONFIG</span> near the top of the script in <span class="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">index.html</span>.</li>
-                <li><strong>Deploy on Vercel:</strong> Push <span class="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">index.html</span> to GitHub and import the repo in Vercel for free HTTPS hosting.</li>
-            </ol>
-            <button type="button" onclick="window.app && window.app.toggleModal('modalHosting', false)" class="mt-6 w-full py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm">
-                Got It
-            </button>
-        </div>
-    </div>
-
     <!-- Toast Notification -->
     <div id="toastNotification" class="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-sm font-semibold px-4 py-3 rounded-xl shadow-lg transition-all duration-300 opacity-0 translate-y-4 pointer-events-none">
         Notification
@@ -458,6 +436,7 @@
                 this.myCard = null;
                 this.markedIndices = new Set([12]); // 12 is center FREE space
                 this.hasClaimedBingo = false;
+                this.currentRound = 1;
 
                 // Setup State
                 this.selectedMode = 'online'; // 'online' or 'print'
@@ -539,8 +518,21 @@
                 // Navigation & Landing
                 document.getElementById('btnGoSetup')?.addEventListener('click', () => this.showView('setup'));
                 document.getElementById('btnBackHome')?.addEventListener('click', () => this.showView('landing'));
-                document.getElementById('btnHostingGuide')?.addEventListener('click', () => this.toggleModal('modalHosting', true));
-                document.getElementById('btnCloseHosting')?.addEventListener('click', () => this.toggleModal('modalHosting', false));
+
+                // Clear previously used code when clicking into the join input box
+                const joinInput = document.getElementById('inputJoinCode');
+                joinInput?.addEventListener('focus', () => {
+                    if (joinInput.dataset.used === 'true') {
+                        joinInput.value = '';
+                        joinInput.dataset.used = 'false';
+                    }
+                });
+                joinInput?.addEventListener('click', () => {
+                    if (joinInput.dataset.used === 'true') {
+                        joinInput.value = '';
+                        joinInput.dataset.used = 'false';
+                    }
+                });
 
                 // Join from Landing
                 document.getElementById('btnLandingJoin')?.addEventListener('click', () => {
@@ -549,6 +541,7 @@
                         this.showToast("Please enter a room code first.");
                         return;
                     }
+                    document.getElementById('inputJoinCode').dataset.used = 'true';
                     this.openJoinNamePrompt(code);
                 });
 
@@ -799,7 +792,11 @@
                 const roomParam = params.get('room');
                 if (roomParam) {
                     const cleanCode = roomParam.trim().toUpperCase();
-                    document.getElementById('inputJoinCode').value = cleanCode;
+                    const joinInput = document.getElementById('inputJoinCode');
+                    if (joinInput) {
+                        joinInput.value = cleanCode;
+                        joinInput.dataset.used = 'true';
+                    }
                     this.openJoinNamePrompt(cleanCode);
                 }
             }
@@ -824,6 +821,7 @@
 
                 const code = this.generateRoomCode();
                 this.roomCode = code;
+                this.currentRound = 1;
                 this.myCard = this.generateUniqueCard(this.customWords);
                 this.markedIndices = new Set([12]);
                 this.hasClaimedBingo = false;
@@ -831,6 +829,7 @@
                 const initialRoomData = {
                     code: code,
                     hostId: this.playerId,
+                    round: 1,
                     createdAt: Date.now(),
                     words: this.customWords,
                     winPattern: this.winPattern,
@@ -870,10 +869,12 @@
                 }
 
                 this.roomCode = code;
+                const roomRound = existingRoom.round || 1;
+                this.currentRound = roomRound;
 
-                // Restore card if player refreshed, otherwise deal a fresh unique card
-                const savedCardKey = `bb_card_${code}_${this.playerId}`;
-                const savedMarksKey = `bb_marks_${code}_${this.playerId}`;
+                // Restore card if player refreshed in the same round, otherwise deal a fresh unique card
+                const savedCardKey = `bb_card_${code}_r${roomRound}_${this.playerId}`;
+                const savedMarksKey = `bb_marks_${code}_r${roomRound}_${this.playerId}`;
                 const savedCard = sessionStorage.getItem(savedCardKey);
 
                 if (savedCard) {
@@ -949,7 +950,19 @@
 
             handleRoomSnapshot(data) {
                 const prevWinnerCount = this.roomData?.winners?.length || 0;
+                const incomingRound = data.round || 1;
                 this.roomData = data;
+
+                // Detect if a new round ("Play Again") was started
+                if (this.currentRound && incomingRound > this.currentRound) {
+                    this.currentRound = incomingRound;
+                    this.myCard = this.generateUniqueCard(data.words);
+                    this.markedIndices = new Set([12]);
+                    this.hasClaimedBingo = false;
+                    sessionStorage.setItem(`bb_card_${this.roomCode}_r${incomingRound}_${this.playerId}`, JSON.stringify(this.myCard));
+                    sessionStorage.setItem(`bb_marks_${this.roomCode}_r${incomingRound}_${this.playerId}`, JSON.stringify([12]));
+                    this.showToast(`🔄 New game started! Round #${incomingRound} cards have been dealt.`);
+                }
 
                 // Update Header Info
                 document.getElementById('gameRoomCode').textContent = data.code;
@@ -997,16 +1010,16 @@
                             <span class="text-base sm:text-2xl mt-0.5">★</span>
                         `;
                     } else {
-                        // Scale font slightly smaller for long single words so they never clip on phones
+                        // Scale font dynamically for long single words across mobile AND desktop so trailing letters never wrap awkwardly
                         const longestWordLen = Math.max(...word.split(/\s+/).map(w => w.length));
-                        const mobileTextSize = longestWordLen >= 10
-                            ? 'text-[9.5px] leading-[1.15]'
-                            : longestWordLen >= 8
-                                ? 'text-[10.5px] leading-[1.15]'
-                                : 'text-[11px] leading-tight';
+                        const textSizing = longestWordLen >= 11
+                            ? 'text-[9px] sm:text-xs md:text-[13px] leading-tight'
+                            : longestWordLen >= 9
+                                ? 'text-[10px] sm:text-[13px] md:text-sm leading-tight'
+                                : 'text-[11px] sm:text-sm md:text-base leading-tight';
 
                         cell.innerHTML = `
-                            <span lang="en" class="w-full ${mobileTextSize} sm:text-sm md:text-base font-bold hyphens-auto break-words">${this.escapeHtml(word)}</span>
+                            <span class="w-full ${textSizing} font-bold break-normal">${this.escapeHtml(word)}</span>
                             ${isMarked ? '<span class="absolute top-0.5 right-1 text-[9px] sm:text-[10px] opacity-80">✓</span>' : ''}
                         `;
                     }
@@ -1027,7 +1040,7 @@
 
                 // Persist locally
                 sessionStorage.setItem(
-                    `bb_marks_${this.roomCode}_${this.playerId}`,
+                    `bb_marks_${this.roomCode}_r${this.currentRound}_${this.playerId}`,
                     JSON.stringify(Array.from(this.markedIndices))
                 );
 
@@ -1174,13 +1187,16 @@
 
                 container.innerHTML = `
                     <div class="bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-300 rounded-2xl p-4 sm:p-5 shadow-sm">
-                        <div class="flex items-center justify-between mb-3">
-                            <h3 class="text-base sm:text-lg font-extrabold text-amber-900 flex items-center gap-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <h3 class="text-base sm:text-lg font-extrabold text-amber-900 flex flex-wrap items-center gap-2">
                                 <span>🏆 BINGO CALLED!</span>
                                 <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-200/80 text-amber-900">
                                     Verify Winning Buzzwords
                                 </span>
                             </h3>
+                            <button id="btnPlayAgain" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm transition cursor-pointer">
+                                🔄 Play Again
+                            </button>
                         </div>
                         <div class="space-y-3">
                             ${winners.map(w => `
@@ -1205,6 +1221,25 @@
                         </div>
                     </div>
                 `;
+
+                document.getElementById('btnPlayAgain')?.addEventListener('click', () => this.startNewRound());
+            }
+
+            async startNewRound() {
+                const latestRoom = await this.fetchRoomData(this.roomCode);
+                if (!latestRoom) return;
+
+                const nextRound = (latestRoom.round || 1) + 1;
+                latestRoom.round = nextRound;
+                latestRoom.winners = [];
+
+                if (latestRoom.players) {
+                    Object.keys(latestRoom.players).forEach(pid => {
+                        latestRoom.players[pid].markedCount = 1;
+                    });
+                }
+
+                await this.saveRoomData(this.roomCode, latestRoom);
             }
 
             // ==========================================
@@ -1264,6 +1299,11 @@
                 }
                 this.roomCode = null;
                 this.roomData = null;
+                const joinInput = document.getElementById('inputJoinCode');
+                if (joinInput) {
+                    joinInput.value = '';
+                    joinInput.dataset.used = 'false';
+                }
                 try {
                     const url = new URL(window.location.href);
                     url.searchParams.delete('room');
