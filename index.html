@@ -71,19 +71,19 @@
                 </span>
             </div>
 
-            <div class="flex items-center gap-3">
-                <span id="connectionBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                    <span class="w-2 h-2 rounded-full bg-amber-500"></span> Local Tab Sync
+            <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+                <span id="connectionBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+                    <span class="w-2 h-2 rounded-full bg-amber-500"></span> <span class="hidden xs:inline">Local Tab</span> Sync
                 </span>
-                <button id="btnHostingGuide" type="button" class="text-xs sm:text-sm font-semibold text-slate-600 hover:text-indigo-600 px-3 py-1.5 rounded-lg hover:bg-slate-100 transition">
-                    Hosting Guide
+                <button id="btnHostingGuide" type="button" class="text-xs sm:text-sm font-semibold text-slate-600 hover:text-indigo-600 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 transition whitespace-nowrap">
+                    Guide
                 </button>
             </div>
         </div>
     </header>
 
     <!-- Main Content Area -->
-    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
+    <main class="flex-1 max-w-6xl w-full mx-auto px-2.5 sm:px-6 py-6 sm:py-12">
 
         <!-- ==========================================
              VIEW 1: LANDING SCREEN
@@ -299,16 +299,16 @@
             <!-- Main Game Layout: Board + Live Roster -->
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <!-- Interactive 5x5 Bingo Card -->
-                <div class="lg:col-span-8 bg-white rounded-3xl p-4 sm:p-6 border border-slate-200 shadow-sm">
-                    <div class="grid grid-cols-5 gap-2 sm:gap-3 mb-2 sm:mb-3">
-                        <div class="bg-slate-900 text-white font-black text-lg sm:text-2xl py-2 text-center rounded-xl">B</div>
-                        <div class="bg-slate-900 text-white font-black text-lg sm:text-2xl py-2 text-center rounded-xl">I</div>
-                        <div class="bg-slate-900 text-white font-black text-lg sm:text-2xl py-2 text-center rounded-xl">N</div>
-                        <div class="bg-slate-900 text-white font-black text-lg sm:text-2xl py-2 text-center rounded-xl">G</div>
-                        <div class="bg-slate-900 text-white font-black text-lg sm:text-2xl py-2 text-center rounded-xl">O</div>
+                <div class="lg:col-span-8 bg-white rounded-2xl sm:rounded-3xl p-2 sm:p-6 border border-slate-200 shadow-sm">
+                    <div class="grid grid-cols-5 gap-1 sm:gap-3 mb-1.5 sm:mb-3">
+                        <div class="bg-slate-900 text-white font-black text-base sm:text-2xl py-1.5 sm:py-2 text-center rounded-lg sm:rounded-xl">B</div>
+                        <div class="bg-slate-900 text-white font-black text-base sm:text-2xl py-1.5 sm:py-2 text-center rounded-lg sm:rounded-xl">I</div>
+                        <div class="bg-slate-900 text-white font-black text-base sm:text-2xl py-1.5 sm:py-2 text-center rounded-lg sm:rounded-xl">N</div>
+                        <div class="bg-slate-900 text-white font-black text-base sm:text-2xl py-1.5 sm:py-2 text-center rounded-lg sm:rounded-xl">G</div>
+                        <div class="bg-slate-900 text-white font-black text-base sm:text-2xl py-1.5 sm:py-2 text-center rounded-lg sm:rounded-xl">O</div>
                     </div>
 
-                    <div id="bingoBoardGrid" class="grid grid-cols-5 gap-2 sm:gap-3">
+                    <div id="bingoBoardGrid" class="grid grid-cols-5 gap-1 sm:gap-3">
                         <!-- 25 Interactive Squares injected dynamically -->
                     </div>
                     <p class="text-center text-xs text-slate-400 mt-4">
@@ -515,11 +515,11 @@
                 const badge = document.getElementById('connectionBadge');
                 if (!badge) return;
                 if (isCloud) {
-                    badge.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200";
-                    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Cloud Live Sync`;
+                    badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap";
+                    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Live Sync`;
                 } else {
-                    badge.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200";
-                    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span> Local Tab Sync`;
+                    badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap";
+                    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span> Local Sync`;
                 }
             }
 
@@ -985,7 +985,7 @@
 
                     const cell = document.createElement('button');
                     cell.type = 'button';
-                    cell.className = `aspect-square rounded-xl p-1.5 sm:p-2.5 flex flex-col items-center justify-center text-center transition-all duration-150 select-none border-2 relative overflow-hidden ${
+                    cell.className = `aspect-square rounded-lg sm:rounded-xl p-1 sm:p-2.5 flex flex-col items-center justify-center text-center transition-all duration-150 select-none border-2 relative overflow-hidden ${
                         isMarked
                             ? 'bg-indigo-600 border-indigo-700 text-white shadow-md scale-[0.98]'
                             : 'bg-white border-slate-200 text-slate-800 hover:border-indigo-400 hover:bg-indigo-50/40 shadow-sm'
@@ -993,13 +993,21 @@
 
                     if (isFree) {
                         cell.innerHTML = `
-                            <span class="text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-indigo-200">FREE</span>
-                            <span class="text-lg sm:text-2xl mt-0.5">★</span>
+                            <span class="text-[9px] sm:text-xs font-extrabold uppercase tracking-wider text-indigo-200">FREE</span>
+                            <span class="text-base sm:text-2xl mt-0.5">★</span>
                         `;
                     } else {
+                        // Scale font slightly smaller for long single words so they never clip on phones
+                        const longestWordLen = Math.max(...word.split(/\s+/).map(w => w.length));
+                        const mobileTextSize = longestWordLen >= 10
+                            ? 'text-[9.5px] leading-[1.15]'
+                            : longestWordLen >= 8
+                                ? 'text-[10.5px] leading-[1.15]'
+                                : 'text-[11px] leading-tight';
+
                         cell.innerHTML = `
-                            <span class="text-xs sm:text-sm md:text-base font-bold leading-tight break-words">${this.escapeHtml(word)}</span>
-                            ${isMarked ? '<span class="absolute top-1 right-1.5 text-[10px] opacity-80">✓</span>' : ''}
+                            <span lang="en" class="w-full ${mobileTextSize} sm:text-sm md:text-base font-bold hyphens-auto break-words">${this.escapeHtml(word)}</span>
+                            ${isMarked ? '<span class="absolute top-0.5 right-1 text-[9px] sm:text-[10px] opacity-80">✓</span>' : ''}
                         `;
                     }
 
