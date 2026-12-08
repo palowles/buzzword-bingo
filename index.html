@@ -376,7 +376,70 @@
         import { getFirestore, doc, setDoc, getDoc, updateDoc, deleteField, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
-// ... existing code ... -->
+        // DECK PRESETS
+        // ==========================================
+        const BUZZWORD_DECKS = {
+            classic: [
+                "Circle Back", "Low-Hanging Fruit", "Synergy", "Move the Needle", "Bandwidth",
+                "Take This Offline", "Boil the Ocean", "Deep Dive", "Touch Base", "Win-Win",
+                "Think Outside the Box", "Paradigm Shift", "At the End of the Day", "Game Changer",
+                "Double Down", "Pivot", "Drill Down", "Ping Me", "Run It Up the Flagpole",
+                "Best Practice", "Actionable Items", "Value Add", "Bleeding Edge", "Herding Cats",
+                "Wheelhouse", "Unpack That", "On the Same Page", "Core Competency", "Deliverables",
+                "Per My Last Email"
+            ],
+            agile: [
+                "Sprint Planning", "Tech Debt", "Blocker", "Standup", "Scope Creep",
+                "MVP", "Ship It", "Edge Case", "North Star", "Dogfooding",
+                "Velocity", "Story Points", "Retrospective", "Backlog Grooming", "Scalable",
+                "API First", "Single Source of Truth", "Async", "Sunset", "LGTM",
+                "Bottleneck", "Refactor", "Production Incident", "Cloud Native", "Telemetry",
+                "Shift Left", "Microservices", "Full Stack", "Deployment Pipeline", "Hard Stop"
+            ],
+            townhall: [
+                "Unprecedented Times", "North Star Metric", "Cross-Functional", "Stakeholder Alignment",
+                "Customer Obsessed", "Q4 Push", "Streamline", "Empower", "Headwinds",
+                "Tailwinds", "Core Values", "Culture Add", "Transparency", "Key Takeaways",
+                "Great Question", "Next Slide Please", "You're on Mute", "Can Everyone See My Screen?",
+                "Give You Back 5 Minutes", "Double-Click on That", "Robust Pipeline", "Strategic Pillars",
+                "Growth Mindset", "Level Set", "In the Weeds", "30,000-Foot View", "Cadence",
+                "Action Plan", "Ownership", "Mission Critical"
+            ]
+        };
+
+        // ==========================================
+        // FIREBASE CONFIGURATION (Vercel / Self-Host)
+        // ==========================================
+        const CUSTOM_FIREBASE_CONFIG = {
+            apiKey: "AIzaSyCN00qvBVIcU0oy0EJ6nLeqybJfk-8ko8I",
+            authDomain: "buzzwordbingo-5d182.firebaseapp.com",
+            projectId: "buzzwordbingo-5d182",
+            storageBucket: "buzzwordbingo-5d182.firebasestorage.app",
+            messagingSenderId: "844432350226",
+            appId: "1:844432350226:web:cc45e92667a63e833d296c"
+        };
+
+        // ==========================================
+        // MAIN APPLICATION CONTROLLER
+        // ==========================================
+        class BuzzwordBingoApp {
+            constructor() {
+                this.db = null;
+                this.auth = null;
+                this.user = null;
+                this.useCloud = false;
+                this.initPromise = null;
+
+                // Persistent Player Session ID
+                this.playerId = localStorage.getItem('bb_player_id') || ('p_' + Math.random().toString(36).substring(2, 10));
+                localStorage.setItem('bb_player_id', this.playerId);
+
+                this.playerName = localStorage.getItem('bb_player_name') || '';
+                this.roomCode = null;
+                this.roomData = null;
+                this.unsubscribeRoom = null;
+
+                // Current Player Board State
                 this.myCard = null;
                 this.markedIndices = new Set([12]); // 12 is center FREE space
                 this.hasClaimedBingo = false;
@@ -384,12 +447,506 @@
                 this.joinedRooms = new Set(JSON.parse(sessionStorage.getItem('bb_joined_rooms') || '[]'));
 
                 // Setup State
-// ... existing code ... -->
+                this.setupMode = 'online';
+                this.customWords = [...BUZZWORD_DECKS.classic];
+
+                this.init();
+            }
+
+            async init() {
+                this.bindEvents();
+                this.renderWordEditor();
+                this.initPromise = this.initFirebase();
+                await this.initPromise;
+                this.checkUrlForRoom();
+            }
+
+            async initFirebase() {
+                const badge = document.getElementById('connectionBadge');
+                try {
+                    let firebaseConfig = null;
+                    if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                        firebaseConfig = JSON.parse(__firebase_config);
+                    } else if (CUSTOM_FIREBASE_CONFIG) {
+                        firebaseConfig = CUSTOM_FIREBASE_CONFIG;
+                    }
+
+                    if (!firebaseConfig) {
+                        throw new Error("No Firebase config detected; falling back to local mode.");
+                    }
+
+                    const app = initializeApp(firebaseConfig);
+                    this.auth = getAuth(app);
+                    this.db = getFirestore(app);
+
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(this.auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(this.auth);
+                    }
+
+                    this.user = this.auth.currentUser;
+                    this.useCloud = true;
+
+                    badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap";
+                    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Live Sync`;
+                } catch (err) {
+                    console.warn("Running in Local Demo Mode:", err.message);
+                    this.useCloud = false;
+                    badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap";
+                    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span> Local Sync`;
+                }
+            }
+
+            // ==========================================
+            // EVENT BINDINGS
+            // ==========================================
+            bindEvents() {
+                // Navigation
+                document.getElementById('btnLogoHome').addEventListener('click', () => this.showView('landing'));
+                document.getElementById('btnGoSetup').addEventListener('click', () => this.showView('setup'));
+                document.getElementById('btnBackHome').addEventListener('click', () => this.showView('landing'));
+                document.getElementById('btnBackFromPrint').addEventListener('click', () => this.showView('setup'));
+                document.getElementById('btnTriggerPrint').addEventListener('click', () => window.print());
+
+                // Setup Mode Toggle
+                document.querySelectorAll('.mode-btn').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        this.setupMode = e.currentTarget.dataset.mode;
+                        this.updateSetupModeUI();
+                    });
+                });
+
+                // Deck Selector & Word Editor
+                document.getElementById('selectDeckPreset').addEventListener('change', (e) => {
+                    const deck = BUZZWORD_DECKS[e.target.value];
+                    if (deck) {
+                        this.customWords = [...deck];
+                        this.renderWordEditor();
+                    }
+                });
+
+                document.getElementById('btnAddWord').addEventListener('click', () => this.addCustomWord());
+                document.getElementById('inputNewWord').addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        this.addCustomWord();
+                    }
+                });
+
+                // Launch Game / Generate Print Cards
+                document.getElementById('btnLaunchGame').addEventListener('click', () => this.handleLaunch());
+
+                // Join Flow
+                const joinCodeInput = document.getElementById('inputJoinCode');
+                const clearUsedJoinCode = () => {
+                    if (joinCodeInput.dataset.used === 'true') {
+                        joinCodeInput.value = '';
+                        delete joinCodeInput.dataset.used;
+                    }
+                };
+                joinCodeInput.addEventListener('focus', clearUsedJoinCode);
+                joinCodeInput.addEventListener('click', clearUsedJoinCode);
+
+                document.getElementById('btnLandingJoin').addEventListener('click', () => {
+                    const code = joinCodeInput.value.trim().toUpperCase();
+                    if (code.length < 4) {
+                        this.showToast("Please enter a valid room code.");
+                        return;
+                    }
+                    joinCodeInput.dataset.used = 'true';
+                    this.promptForPlayerName(code);
+                });
+
+                document.getElementById('btnConfirmJoin').addEventListener('click', () => this.confirmJoinRoom());
+                document.getElementById('inputPlayerName').addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        this.confirmJoinRoom();
+                    }
+                });
+
+                // In-Game Actions
+                document.getElementById('btnCopyInvite').addEventListener('click', () => this.copyInviteLink());
+                document.getElementById('btnShowQrModal').addEventListener('click', () => this.openQrModal());
+                document.getElementById('btnCloseQrModal').addEventListener('click', () => this.toggleModal('modalQr', false));
+                document.getElementById('btnLeaveRoom').addEventListener('click', () => this.leaveRoom());
+
+                // Pre-fill saved names
+                if (this.playerName) {
+                    document.getElementById('inputHostName').value = this.playerName;
+                    document.getElementById('inputPlayerName').value = this.playerName;
+                }
+            }
+
+            // ==========================================
+            // VIEW MANAGEMENT
+            // ==========================================
+            showView(viewName) {
+                const views = ['viewLanding', 'viewSetup', 'viewPrint', 'viewGame'];
+                views.forEach(v => {
+                    const el = document.getElementById(v);
+                    if (el) el.classList.add('hidden');
+                });
+                const target = document.getElementById('view' + viewName.charAt(0).toUpperCase() + viewName.slice(1));
+                if (target) target.classList.remove('hidden');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+
+            toggleModal(modalId, show) {
+                const modal = document.getElementById(modalId);
+                if (!modal) return;
+                if (show) {
+                    modal.classList.remove('hidden');
+                    modal.classList.add('flex');
+                } else {
+                    modal.classList.add('hidden');
+                    modal.classList.remove('flex');
+                }
+            }
+
+            showToast(message) {
+                const toast = document.getElementById('toastNotification');
+                toast.textContent = message;
+                toast.classList.remove('opacity-0', 'translate-y-4');
+                toast.classList.add('opacity-100', 'translate-y-0');
+                clearTimeout(this.toastTimer);
+                this.toastTimer = setTimeout(() => {
+                    toast.classList.remove('opacity-100', 'translate-y-0');
+                    toast.classList.add('opacity-0', 'translate-y-4');
+                }, 3200);
+            }
+
+            // ==========================================
+            // SETUP & WORD BANK EDITOR
+            // ==========================================
+            updateSetupModeUI() {
+                document.querySelectorAll('.mode-btn').forEach(btn => {
+                    const isSelected = btn.dataset.mode === this.setupMode;
+                    btn.className = isSelected
+                        ? "mode-btn p-3.5 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-700 font-bold text-sm text-center transition"
+                        : "mode-btn p-3.5 rounded-xl border-2 border-slate-200 bg-white text-slate-600 font-bold text-sm text-center transition";
+                });
+
+                const onlinePanel = document.getElementById('onlineRulesPanel');
+                const printPanel = document.getElementById('printOptionsPanel');
+                const launchBtn = document.getElementById('btnLaunchGame');
+
+                if (this.setupMode === 'online') {
+                    onlinePanel.classList.remove('hidden');
+                    printPanel.classList.add('hidden');
+                    launchBtn.textContent = "Launch Live Game Room";
+                } else {
+                    onlinePanel.classList.add('hidden');
+                    printPanel.classList.remove('hidden');
+                    launchBtn.textContent = "Generate Printable Bingo Cards";
+                }
+            }
+
+            addCustomWord() {
+                const input = document.getElementById('inputNewWord');
+                const raw = input.value.trim();
+                if (!raw) return;
+
+                if (this.customWords.some(w => w.toLowerCase() === raw.toLowerCase())) {
+                    this.showToast("That buzzword is already in the list.");
+                    return;
+                }
+
+                this.customWords.unshift(raw);
+                input.value = '';
+                this.renderWordEditor();
+            }
+
+            removeWord(index) {
+                this.customWords.splice(index, 1);
+                this.renderWordEditor();
+            }
+
+            renderWordEditor() {
+                const container = document.getElementById('wordListContainer');
+                const badge = document.getElementById('wordCountBadge');
+                const count = this.customWords.length;
+
+                badge.textContent = `${count} words (min 24)`;
+                badge.className = count >= 24
+                    ? "text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 shrink-0"
+                    : "text-xs font-semibold px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 shrink-0";
+
+                container.innerHTML = this.customWords.map((word, idx) => `
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 shadow-xs">
+                        <span>${this.escapeHtml(word)}</span>
+                        <button type="button" data-remove-idx="${idx}" class="text-slate-400 hover:text-rose-600 font-bold ml-1">&times;</button>
+                    </span>
+                `).join('');
+
+                container.querySelectorAll('[data-remove-idx]').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const idx = parseInt(e.currentTarget.dataset.removeIdx, 10);
+                        this.removeWord(idx);
+                    });
+                });
+            }
+
+            // ==========================================
+            // CARD GENERATION & BINGO CHECKING
+            // ==========================================
+            generateUniqueCard(wordBank) {
+                const shuffled = [...wordBank];
+                for (let i = shuffled.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+                }
+                const selected24 = shuffled.slice(0, 24);
+                const grid = [];
+                let wordPointer = 0;
+
+                for (let i = 0; i < 25; i++) {
+                    if (i === 12) {
+                        grid.push("FREE SPACE");
+                    } else {
+                        grid.push(selected24[wordPointer++]);
+                    }
+                }
+                return grid;
+            }
+
+            evaluateBingo(markedSet, pattern, cardWords) {
+                const lines = [
+                    // Rows
+                    [0, 1, 2, 3, 4],
+                    [5, 6, 7, 8, 9],
+                    [10, 11, 12, 13, 14],
+                    [15, 16, 17, 18, 19],
+                    [20, 21, 22, 23, 24],
+                    // Columns
+                    [0, 5, 10, 15, 20],
+                    [1, 6, 11, 16, 21],
+                    [2, 7, 12, 17, 22],
+                    [3, 8, 13, 18, 23],
+                    [4, 9, 14, 19, 24],
+                    // Diagonals
+                    [0, 6, 12, 18, 24],
+                    [4, 8, 12, 16, 20]
+                ];
+
+                if (pattern === 'corners') {
+                    const corners = [0, 4, 20, 24];
+                    if (corners.every(idx => markedSet.has(idx))) {
+                        return {
+                            won: true,
+                            winningIndices: corners,
+                            winningWords: corners.map(i => cardWords[i])
+                        };
+                    }
+                    return { won: false };
+                }
+
+                if (pattern === 'blackout') {
+                    const all = Array.from({ length: 25 }, (_, i) => i);
+                    if (all.every(idx => markedSet.has(idx))) {
+                        return {
+                            won: true,
+                            winningIndices: all,
+                            winningWords: ["Full Board Blackout (All 24 Buzzwords)"]
+                        };
+                    }
+                    return { won: false };
+                }
+
+                // Default: 'line'
+                for (const line of lines) {
+                    if (line.every(idx => markedSet.has(idx))) {
+                        return {
+                            won: true,
+                            winningIndices: line,
+                            winningWords: line.filter(i => i !== 12).map(i => cardWords[i])
+                        };
+                    }
+                }
+                return { won: false };
+            }
+
+            // ==========================================
+            // LAUNCH: ONLINE ROOM OR PRINT CARDS
+            // ==========================================
+            async handleLaunch() {
+                if (this.customWords.length < 24) {
+                    this.showToast("Please include at least 24 buzzwords.");
+                    return;
+                }
+
+                if (this.setupMode === 'print') {
+                    this.generatePrintSheets();
+                    return;
+                }
+
+                const hostName = document.getElementById('inputHostName').value.trim();
+                if (!hostName) {
+                    this.showToast("Please enter your host name.");
+                    document.getElementById('inputHostName').focus();
+                    return;
+                }
+
+                this.playerName = hostName;
+                localStorage.setItem('bb_player_name', hostName);
+
+                const winPattern = document.getElementById('selectWinPattern').value;
+                const winnerMode = document.getElementById('selectWinnerMode').value;
+                const code = this.generateRoomCode();
+
+                this.myCard = this.generateUniqueCard(this.customWords);
+                this.markedIndices = new Set([12]);
+                this.hasClaimedBingo = false;
+                this.currentRound = 1;
+
+                const initialRoomData = {
+                    code,
+                    hostId: this.playerId,
+                    words: this.customWords,
+                    winPattern,
+                    winnerMode,
+                    round: 1,
+                    createdAt: Date.now(),
+                    winners: [],
+                    players: {
+                        [this.playerId]: {
+                            id: this.playerId,
+                            name: this.playerName,
+                            card: this.myCard,
+                            marked: [12],
+                            round: 1,
+                            joinedAt: Date.now()
+                        }
+                    }
+                };
+
                 await this.saveRoomData(code, initialRoomData);
                 this.trackJoinedRoom(code);
                 this.enterGameRoom(code, initialRoomData);
             }
-// ... existing code ... -->
+
+            generatePrintSheets() {
+                const count = Math.min(50, Math.max(1, parseInt(document.getElementById('inputPrintCount').value, 10) || 6));
+                const container = document.getElementById('printPagesContainer');
+                let html = '';
+
+                for (let c = 1; c <= count; c++) {
+                    const cardWords = this.generateUniqueCard(this.customWords);
+                    html += `
+                        <div class="print-page bg-white rounded-2xl p-8 max-w-2xl mx-auto mb-8 border border-slate-300 shadow-sm flex flex-col justify-between">
+                            <div class="text-center border-b-2 border-slate-900 pb-4 mb-5">
+                                <h2 class="text-3xl font-black tracking-tight text-slate-900 uppercase">Buzzword Bingo</h2>
+                                <p class="text-xs font-semibold text-slate-500 mt-1">Mark each square when you hear the phrase during the meeting • Card #${c}</p>
+                            </div>
+
+                            <div class="grid grid-cols-5 gap-2.5 mb-2.5">
+                                ${['B', 'I', 'N', 'G', 'O'].map(letter => `
+                                    <div class="bg-slate-900 text-white font-black text-2xl py-2.5 text-center rounded-lg">${letter}</div>
+                                `).join('')}
+                            </div>
+
+                            <div class="grid grid-cols-5 gap-2.5 flex-1">
+                                ${cardWords.map((word, idx) => idx === 12 ? `
+                                    <div class="border-2 border-slate-900 bg-slate-100 rounded-xl p-2 flex flex-col items-center justify-center text-center">
+                                        <span class="text-xs font-black uppercase tracking-wider text-slate-500">FREE</span>
+                                        <span class="text-lg font-black text-slate-900">★</span>
+                                    </div>
+                                ` : `
+                                    <div class="border-2 border-slate-300 rounded-xl p-2.5 flex items-center justify-center text-center font-bold text-sm text-slate-800 leading-snug">
+                                        ${this.escapeHtml(word)}
+                                    </div>
+                                `).join('')}
+                            </div>
+
+                            <div class="mt-5 pt-3 border-t border-slate-200 flex justify-between text-xs text-slate-400 font-medium">
+                                <span>5 in a row (Horizontal, Vertical, or Diagonal) wins!</span>
+                                <span>Player: _______________________</span>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                container.innerHTML = html;
+                this.showView('print');
+            }
+
+            // ==========================================
+            // MULTIPLAYER ROOM SYNC & JOINING
+            // ==========================================
+            generateRoomCode() {
+                const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+                let code = "";
+                for (let i = 0; i < 6; i++) {
+                    code += chars.charAt(Math.floor(Math.random() * chars.length));
+                }
+                return code;
+            }
+
+            checkUrlForRoom() {
+                const params = new URLSearchParams(window.location.search);
+                const roomParam = params.get('room');
+                if (roomParam) {
+                    const cleanCode = roomParam.trim().toUpperCase();
+                    const joinInput = document.getElementById('inputJoinCode');
+                    if (joinInput) {
+                        joinInput.value = cleanCode;
+                        joinInput.dataset.used = 'true';
+                    }
+                    this.promptForPlayerName(cleanCode);
+                }
+            }
+
+            promptForPlayerName(code) {
+                this.pendingRoomCode = code;
+                document.getElementById('modalRoomCodeDisplay').textContent = code;
+                this.toggleModal('modalPlayerName', true);
+                setTimeout(() => document.getElementById('inputPlayerName').focus(), 100);
+            }
+
+            async confirmJoinRoom() {
+                const nameInput = document.getElementById('inputPlayerName').value.trim();
+                if (!nameInput) {
+                    this.showToast("Please enter your name to join.");
+                    return;
+                }
+
+                this.playerName = nameInput;
+                localStorage.setItem('bb_player_name', nameInput);
+                const code = this.pendingRoomCode;
+
+                const room = await this.fetchRoomData(code);
+                if (!room) {
+                    this.showToast(`Room "${code}" not found. Check the code and try again.`);
+                    return;
+                }
+
+                this.toggleModal('modalPlayerName', false);
+
+                const roomRound = room.round || 1;
+                this.currentRound = roomRound;
+
+                // Reuse existing card if rejoining the same room & same round
+                if (room.players && room.players[this.playerId] && (room.players[this.playerId].round || 1) === roomRound) {
+                    this.myCard = room.players[this.playerId].card;
+                    this.markedIndices = new Set(room.players[this.playerId].marked || [12]);
+                } else {
+                    this.myCard = this.generateUniqueCard(room.words);
+                    this.markedIndices = new Set([12]);
+                }
+
+                this.hasClaimedBingo = (room.winners || []).some(w => w.playerId === this.playerId);
+
+                room.players = room.players || {};
+                room.players[this.playerId] = {
+                    id: this.playerId,
+                    name: this.playerName,
+                    card: this.myCard,
+                    marked: Array.from(this.markedIndices),
+                    round: roomRound,
+                    joinedAt: Date.now()
+                };
+
                 await this.saveRoomData(code, room);
                 this.trackJoinedRoom(code);
                 this.enterGameRoom(code, room);
@@ -426,7 +983,31 @@
             }
 
             enterGameRoom(code, initialData) {
-// ... existing code ... -->
+                this.roomCode = code;
+                this.roomData = initialData;
+                this.currentRound = initialData.round || 1;
+                document.getElementById('gameRoomCode').textContent = code;
+
+                const patternNames = {
+                    line: "5-in-a-Row (Line/Diagonal)",
+                    corners: "Four Corners",
+                    blackout: "Full Board Blackout"
+                };
+                const modeNames = {
+                    single: "Single Winner",
+                    podium: "1st, 2nd & 3rd Place"
+                };
+                document.getElementById('gameRulesBadge').textContent =
+                    `Round #${this.currentRound} • ${patternNames[initialData.winPattern] || 'Standard Line'} • ${modeNames[initialData.winnerMode] || 'Single Winner'}`;
+
+                this.showView('game');
+                this.renderMyBingoBoard();
+                this.renderRoomState(initialData);
+                this.subscribeToRoom(code);
+
+                // Update URL quietly so user can refresh or share
+                const url = new URL(window.location);
+                url.searchParams.set('room', code);
                 window.history.replaceState({}, '', url);
             }
 
@@ -464,4 +1045,368 @@
             }
 
             // ==========================================
-// ... existing code ... -->
+            // FIRESTORE / LOCAL STORAGE PERSISTENCE
+            // ==========================================
+            async fetchRoomData(code) {
+                if (this.initPromise) {
+                    await this.initPromise;
+                }
+                if (this.useCloud && this.db) {
+                    const appId = typeof __app_id !== 'undefined' ? __app_id : 'buzzword-bingo-default';
+                    const roomRef = doc(this.db, 'artifacts', appId, 'public', 'data', 'rooms', code);
+                    const snap = await getDoc(roomRef);
+                    return snap.exists() ? snap.data() : null;
+                } else {
+                    const raw = localStorage.getItem(`bb_room_${code}`);
+                    return raw ? JSON.parse(raw) : null;
+                }
+            }
+
+            async saveRoomData(code, data) {
+                if (this.useCloud && this.db) {
+                    const appId = typeof __app_id !== 'undefined' ? __app_id : 'buzzword-bingo-default';
+                    const roomRef = doc(this.db, 'artifacts', appId, 'public', 'data', 'rooms', code);
+                    await setDoc(roomRef, data);
+                } else {
+                    localStorage.setItem(`bb_room_${code}`, JSON.stringify(data));
+                }
+            }
+
+            subscribeToRoom(code) {
+                if (this.unsubscribeRoom) this.unsubscribeRoom();
+
+                if (this.useCloud && this.db) {
+                    const appId = typeof __app_id !== 'undefined' ? __app_id : 'buzzword-bingo-default';
+                    const roomRef = doc(this.db, 'artifacts', appId, 'public', 'data', 'rooms', code);
+                    this.unsubscribeRoom = onSnapshot(roomRef, (snap) => {
+                        if (snap.exists()) {
+                            this.handleIncomingRoomUpdate(snap.data());
+                        }
+                    });
+                } else {
+                    // Fallback polling for local same-browser testing across tabs
+                    const interval = setInterval(() => {
+                        const raw = localStorage.getItem(`bb_room_${code}`);
+                        if (raw) {
+                            this.handleIncomingRoomUpdate(JSON.parse(raw));
+                        }
+                    }, 1000);
+                    this.unsubscribeRoom = () => clearInterval(interval);
+                }
+            }
+
+            handleIncomingRoomUpdate(data) {
+                const incomingRound = data.round || 1;
+
+                // Detect when a new game / round has been triggered by any player
+                if (incomingRound > this.currentRound) {
+                    this.currentRound = incomingRound;
+                    this.hasClaimedBingo = false;
+
+                    const myServerRecord = data.players && data.players[this.playerId];
+                    if (myServerRecord && myServerRecord.round === incomingRound && myServerRecord.card) {
+                        this.myCard = myServerRecord.card;
+                        this.markedIndices = new Set(myServerRecord.marked || [12]);
+                    } else {
+                        this.myCard = this.generateUniqueCard(data.words || this.customWords);
+                        this.markedIndices = new Set([12]);
+                        this.syncMyProgress(data);
+                    }
+
+                    const patternNames = {
+                        line: "5-in-a-Row (Line/Diagonal)",
+                        corners: "Four Corners",
+                        blackout: "Full Board Blackout"
+                    };
+                    const modeNames = {
+                        single: "Single Winner",
+                        podium: "1st, 2nd & 3rd Place"
+                    };
+                    document.getElementById('gameRulesBadge').textContent =
+                        `Round #${this.currentRound} • ${patternNames[data.winPattern] || 'Standard Line'} • ${modeNames[data.winnerMode] || 'Single Winner'}`;
+
+                    this.renderMyBingoBoard();
+                    this.showToast(`🔄 New game started! Round #${incomingRound} cards have been dealt.`);
+                }
+
+                this.roomData = data;
+                this.renderRoomState(data);
+            }
+
+            async playAgain() {
+                if (!this.roomCode || !this.roomData) return;
+
+                const latest = (await this.fetchRoomData(this.roomCode)) || this.roomData;
+                const nextRound = (latest.round || 1) + 1;
+                const words = latest.words || this.customWords;
+
+                const updatedPlayers = {};
+                const existingPlayers = latest.players || {};
+
+                Object.keys(existingPlayers).forEach(pid => {
+                    const freshCard = this.generateUniqueCard(words);
+                    updatedPlayers[pid] = {
+                        ...existingPlayers[pid],
+                        card: freshCard,
+                        marked: [12],
+                        round: nextRound
+                    };
+                });
+
+                if (!updatedPlayers[this.playerId]) {
+                    updatedPlayers[this.playerId] = {
+                        id: this.playerId,
+                        name: this.playerName,
+                        card: this.generateUniqueCard(words),
+                        marked: [12],
+                        round: nextRound,
+                        joinedAt: Date.now()
+                    };
+                }
+
+                const updatedRoom = {
+                    ...latest,
+                    round: nextRound,
+                    winners: [],
+                    players: updatedPlayers
+                };
+
+                await this.saveRoomData(this.roomCode, updatedRoom);
+                this.handleIncomingRoomUpdate(updatedRoom);
+            }
+
+            // ==========================================
+            // GAMEPLAY INTERACTION & WINNER VERIFICATION
+            // ==========================================
+            async toggleSquare(index) {
+                if (index === 12) return; // Center FREE space stays marked
+
+                if (this.markedIndices.has(index)) {
+                    this.markedIndices.delete(index);
+                } else {
+                    this.markedIndices.add(index);
+                }
+
+                this.renderMyBingoBoard();
+                await this.syncMyProgress();
+            }
+
+            async syncMyProgress(overrideRoom = null) {
+                if (!this.roomCode || !this.roomData) return;
+
+                const latest = overrideRoom || (await this.fetchRoomData(this.roomCode)) || this.roomData;
+                latest.players = latest.players || {};
+                latest.winners = latest.winners || [];
+
+                latest.players[this.playerId] = {
+                    id: this.playerId,
+                    name: this.playerName,
+                    card: this.myCard,
+                    marked: Array.from(this.markedIndices),
+                    round: this.currentRound,
+                    joinedAt: latest.players[this.playerId]?.joinedAt || Date.now()
+                };
+
+                // Check for Bingo
+                const maxWinners = latest.winnerMode === 'podium' ? 3 : 1;
+                const alreadyWon = latest.winners.some(w => w.playerId === this.playerId);
+
+                if (!alreadyWon && latest.winners.length < maxWinners) {
+                    const result = this.evaluateBingo(this.markedIndices, latest.winPattern, this.myCard);
+                    if (result.won) {
+                        this.hasClaimedBingo = true;
+                        latest.winners.push({
+                            place: latest.winners.length + 1,
+                            playerId: this.playerId,
+                            playerName: this.playerName,
+                            winningWords: result.winningWords,
+                            timestamp: Date.now()
+                        });
+                    }
+                }
+
+                await this.saveRoomData(this.roomCode, latest);
+                this.roomData = latest;
+                this.renderRoomState(latest);
+            }
+
+            renderMyBingoBoard() {
+                const grid = document.getElementById('bingoBoardGrid');
+                if (!this.myCard) return;
+
+                grid.innerHTML = this.myCard.map((word, idx) => {
+                    const isMarked = this.markedIndices.has(idx);
+                    const isFree = idx === 12;
+
+                    if (isFree) {
+                        return `
+                            <div class="aspect-square rounded-xl sm:rounded-2xl bg-indigo-600 text-white flex flex-col items-center justify-center p-1 sm:p-2 text-center shadow-sm select-none">
+                                <span class="text-[9px] sm:text-xs font-extrabold uppercase tracking-wider opacity-80">FREE</span>
+                                <span class="text-base sm:text-2xl leading-none mt-0.5">★</span>
+                            </div>
+                        `;
+                    }
+
+                    // Adjust font size smoothly based on single-word length so words never break awkwardly on mobile or desktop
+                    const longestToken = word.split(/\s+/).reduce((max, t) => Math.max(max, t.length), 0);
+                    let sizeClasses = "text-[11px] sm:text-sm md:text-[15px]";
+                    if (longestToken >= 11) {
+                        sizeClasses = "text-[8.5px] sm:text-[11px] md:text-xs";
+                    } else if (longestToken >= 9) {
+                        sizeClasses = "text-[9.5px] sm:text-xs md:text-[13px]";
+                    }
+
+                    return `
+                        <button type="button" data-sq-idx="${idx}"
+                            class="aspect-square rounded-xl sm:rounded-2xl p-1 sm:p-2.5 flex items-center justify-center text-center font-bold ${sizeClasses} leading-[1.15] transition transform active:scale-95 cursor-pointer select-none border-2 overflow-hidden
+                            ${isMarked
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-md'
+                                : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200 shadow-xs'}">
+                            <span class="w-full block text-center">${this.escapeHtml(word)}</span>
+                        </button>
+                    `;
+                }).join('');
+
+                grid.querySelectorAll('[data-sq-idx]').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const idx = parseInt(e.currentTarget.dataset.sqIdx, 10);
+                        this.toggleSquare(idx);
+                    });
+                });
+            }
+
+            renderRoomState(data) {
+                // 1. Render Live Players Roster
+                const players = Object.values(data.players || {}).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+                document.getElementById('playerCountBadge').textContent = `${players.length} ${players.length === 1 ? 'Player' : 'Players'}`;
+
+                const winnerIds = new Set((data.winners || []).map(w => w.playerId));
+
+                document.getElementById('playersRosterList').innerHTML = players.map(p => {
+                    const markedCount = (p.marked || []).length;
+                    const isMe = p.id === this.playerId;
+                    const isWinner = winnerIds.has(p.id);
+
+                    return `
+                        <div class="flex items-center justify-between p-3 rounded-xl border ${isWinner ? 'bg-amber-50 border-amber-300' : isMe ? 'bg-indigo-50/50 border-indigo-200' : 'bg-slate-50 border-slate-200'}">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <div class="w-8 h-8 rounded-full ${isWinner ? 'bg-amber-500 text-white' : 'bg-indigo-600 text-white'} font-bold text-xs flex items-center justify-center shrink-0">
+                                    ${isWinner ? '🏆' : this.escapeHtml((p.name || '?').charAt(0).toUpperCase())}
+                                </div>
+                                <div class="truncate">
+                                    <p class="text-sm font-bold text-slate-900 truncate">
+                                        ${this.escapeHtml(p.name)} ${isMe ? '<span class="text-xs font-semibold text-indigo-600">(You)</span>' : ''}
+                                    </p>
+                                </div>
+                            </div>
+                            <span class="text-xs font-bold px-2 py-1 rounded-md bg-white border border-slate-200 text-slate-600 shrink-0">
+                                ${markedCount}/25
+                            </span>
+                        </div>
+                    `;
+                }).join('');
+
+                // 2. Render Live Winner Alert & Verification Banner
+                const alertContainer = document.getElementById('winnerAlertContainer');
+                const winners = data.winners || [];
+
+                if (winners.length === 0) {
+                    alertContainer.classList.add('hidden');
+                    alertContainer.innerHTML = '';
+                } else {
+                    alertContainer.classList.remove('hidden');
+                    const placeLabels = { 1: "🥇 1st Place BINGO!", 2: "🥈 2nd Place BINGO!", 3: "🥉 3rd Place BINGO!" };
+
+                    alertContainer.innerHTML = `
+                        <div class="bg-gradient-to-r from-amber-500 to-orange-500 rounded-2xl p-5 text-white shadow-lg">
+                            <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                                <div class="flex items-center gap-2">
+                                    <span class="text-2xl">🎉</span>
+                                    <h2 class="text-lg sm:text-xl font-black tracking-tight">BINGO CALLED! Verify Winning Buzzwords Below</h2>
+                                </div>
+                                <button id="btnPlayAgain" type="button" class="px-4 py-2 rounded-xl bg-white text-slate-900 hover:bg-slate-100 font-extrabold text-xs sm:text-sm shadow-sm transition cursor-pointer">
+                                    🔄 Play Again
+                                </button>
+                            </div>
+                            <div class="space-y-3">
+                                ${winners.map(w => `
+                                    <div class="bg-white/95 text-slate-900 rounded-xl p-3.5 shadow-xs">
+                                        <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                                            <span class="font-extrabold text-sm text-amber-700">${placeLabels[w.place] || 'BINGO!'}</span>
+                                            <span class="font-black text-base text-slate-900">${this.escapeHtml(w.playerName)}</span>
+                                        </div>
+                                        <div class="flex flex-wrap gap-1.5 mt-2">
+                                            ${(w.winningWords || []).map(word => `
+                                                <span class="px-2.5 py-1 rounded-md bg-amber-100 text-amber-900 font-bold text-xs border border-amber-200">
+                                                    ✓ ${this.escapeHtml(word)}
+                                                </span>
+                                            `).join('')}
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+
+                    const playAgainBtn = document.getElementById('btnPlayAgain');
+                    if (playAgainBtn) {
+                        playAgainBtn.addEventListener('click', () => this.playAgain());
+                    }
+                }
+            }
+
+            // ==========================================
+            // SHARING: INVITE LINK & QR CODE
+            // ==========================================
+            getShareUrl() {
+                const url = new URL(window.location.href);
+                url.searchParams.set('room', this.roomCode);
+                return url.toString();
+            }
+
+            async copyInviteLink() {
+                const shareUrl = this.getShareUrl();
+                try {
+                    await navigator.clipboard.writeText(shareUrl);
+                    this.showToast("Invite link copied! Paste it into your meeting chat.");
+                } catch (err) {
+                    this.showToast(`Room Code: ${this.roomCode}`);
+                }
+            }
+
+            openQrModal() {
+                const shareUrl = this.getShareUrl();
+                document.getElementById('qrRoomCodeText').textContent = this.roomCode;
+                document.getElementById('qrShareUrlText').textContent = shareUrl;
+
+                const qrContainer = document.getElementById('qrCodeCanvas');
+                qrContainer.innerHTML = '';
+                new QRCode(qrContainer, {
+                    text: shareUrl,
+                    width: 180,
+                    height: 180,
+                    colorDark: "#0f172a",
+                    colorLight: "#ffffff",
+                    correctLevel: QRCode.CorrectLevel.M
+                });
+
+                this.toggleModal('modalQr', true);
+            }
+
+            escapeHtml(str) {
+                return String(str)
+                    .replace(/&/g, "&amp;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;")
+                    .replace(/"/g, "&quot;")
+                    .replace(/'/g, "&#039;");
+            }
+        }
+
+        // Boot application
+        window.addEventListener('DOMContentLoaded', () => {
+            window.app = new BuzzwordBingoApp();
+        });
+    </script>
+</body>
+</html>
