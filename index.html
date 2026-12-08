@@ -64,7 +64,7 @@
     <!-- Top Navigation Bar -->
     <header class="no-print bg-white border-b border-slate-200 sticky top-0 z-30">
         <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-            <div class="flex items-center gap-2.5 cursor-pointer" id="btnLogoHome" onclick="window.app && window.app.showView('landing')">
+            <div class="flex items-center gap-2.5 cursor-pointer" id="btnLogoHome">
                 <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white font-black text-xl flex items-center justify-center shadow-sm">
                     B
                 </div>
@@ -133,7 +133,7 @@
                         </p>
                     </div>
                     <div class="space-y-3">
-                        <input id="inputJoinCode" type="text" maxlength="6" placeholder="E.G. SYNERGY" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-center font-extrabold tracking-widest uppercase text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <input id="inputJoinCode" type="text" maxlength="6" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="E.G. BINGO6" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-center font-extrabold tracking-widest uppercase text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500">
                         <button id="btnLandingJoin" type="button" class="w-full py-3.5 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm shadow-sm transition cursor-pointer">
                             Join Room
                         </button>
@@ -511,7 +511,13 @@
             // ==========================================
             bindEvents() {
                 // Navigation
-                document.getElementById('btnLogoHome').addEventListener('click', () => this.showView('landing'));
+                document.getElementById('btnLogoHome').addEventListener('click', () => {
+                    if (this.roomCode) {
+                        this.leaveRoom();
+                    } else {
+                        this.showView('landing');
+                    }
+                });
                 document.getElementById('btnGoSetup').addEventListener('click', () => this.showView('setup'));
                 document.getElementById('btnBackHome').addEventListener('click', () => this.showView('landing'));
                 document.getElementById('btnBackFromPrint').addEventListener('click', () => this.showView('setup'));
@@ -555,11 +561,17 @@
                 };
                 joinCodeInput.addEventListener('focus', clearUsedJoinCode);
                 joinCodeInput.addEventListener('click', clearUsedJoinCode);
+                joinCodeInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        document.getElementById('btnLandingJoin').click();
+                    }
+                });
 
                 document.getElementById('btnLandingJoin').addEventListener('click', () => {
                     const code = joinCodeInput.value.trim().toUpperCase();
                     if (code.length < 4) {
-                        this.showToast("Please enter a valid room code.");
+                        this.showToast("Please enter a valid 6-character room code.");
                         return;
                     }
                     joinCodeInput.dataset.used = 'true';
@@ -954,8 +966,7 @@
 
                     this.hasClaimedBingo = (room.winners || []).some(w => w.playerId === this.playerId);
 
-                    room.players = room.players || {};
-                    room.players[this.playerId] = {
+                    const playerRecord = {
                         id: this.playerId,
                         name: this.playerName,
                         card: this.myCard,
@@ -964,7 +975,10 @@
                         joinedAt: Date.now()
                     };
 
-                    await this.saveRoomData(code, room);
+                    room.players = room.players || {};
+                    room.players[this.playerId] = playerRecord;
+
+                    await this.updatePlayerInRoom(code, playerRecord);
                     this.toggleModal('modalPlayerName', false);
                     this.trackJoinedRoom(code);
                     this.enterGameRoom(code, room);
@@ -1097,6 +1111,31 @@
                 }
             }
 
+            async updatePlayerInRoom(code, playerRecord, winnersList = null) {
+                if (this.useCloud && this.db) {
+                    const appId = typeof __app_id !== 'undefined' ? __app_id : 'buzzword-bingo-default';
+                    const roomRef = doc(this.db, 'artifacts', appId, 'public', 'data', 'rooms', code);
+                    const patch = {
+                        [`players.${this.playerId}`]: playerRecord
+                    };
+                    if (winnersList !== null) {
+                        patch.winners = winnersList;
+                    }
+                    await updateDoc(roomRef, patch);
+                } else {
+                    const raw = localStorage.getItem(`bb_room_${code}`);
+                    if (raw) {
+                        const data = JSON.parse(raw);
+                        data.players = data.players || {};
+                        data.players[this.playerId] = playerRecord;
+                        if (winnersList !== null) {
+                            data.winners = winnersList;
+                        }
+                        localStorage.setItem(`bb_room_${code}`, JSON.stringify(data));
+                    }
+                }
+            }
+
             subscribeToRoom(code) {
                 if (this.unsubscribeRoom) this.unsubscribeRoom();
 
@@ -1223,7 +1262,7 @@
                 latest.players = latest.players || {};
                 latest.winners = latest.winners || [];
 
-                latest.players[this.playerId] = {
+                const playerRecord = {
                     id: this.playerId,
                     name: this.playerName,
                     card: this.myCard,
@@ -1231,10 +1270,12 @@
                     round: this.currentRound,
                     joinedAt: latest.players[this.playerId]?.joinedAt || Date.now()
                 };
+                latest.players[this.playerId] = playerRecord;
 
                 // Check for Bingo
                 const maxWinners = latest.winnerMode === 'podium' ? 3 : 1;
                 const alreadyWon = latest.winners.some(w => w.playerId === this.playerId);
+                let updatedWinners = null;
 
                 if (!alreadyWon && latest.winners.length < maxWinners) {
                     const result = this.evaluateBingo(this.markedIndices, latest.winPattern, this.myCard);
@@ -1247,10 +1288,11 @@
                             winningWords: result.winningWords,
                             timestamp: Date.now()
                         });
+                        updatedWinners = latest.winners;
                     }
                 }
 
-                await this.saveRoomData(this.roomCode, latest);
+                await this.updatePlayerInRoom(this.roomCode, playerRecord, updatedWinners);
                 this.roomData = latest;
                 this.renderRoomState(latest);
             }
@@ -1406,14 +1448,18 @@
 
                 const qrContainer = document.getElementById('qrCodeCanvas');
                 qrContainer.innerHTML = '';
-                new QRCode(qrContainer, {
-                    text: shareUrl,
-                    width: 180,
-                    height: 180,
-                    colorDark: "#0f172a",
-                    colorLight: "#ffffff",
-                    correctLevel: QRCode.CorrectLevel.M
-                });
+                if (typeof QRCode !== 'undefined') {
+                    new QRCode(qrContainer, {
+                        text: shareUrl,
+                        width: 180,
+                        height: 180,
+                        colorDark: "#0f172a",
+                        colorLight: "#ffffff",
+                        correctLevel: QRCode.CorrectLevel.M
+                    });
+                } else {
+                    qrContainer.innerHTML = `<p class="text-xs text-slate-500 py-8 px-4">QR generator unavailable offline — share the 6-character code above!</p>`;
+                }
 
                 this.toggleModal('modalQr', true);
             }
