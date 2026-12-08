@@ -493,6 +493,7 @@
                 } catch (err) {
                     console.warn("Running in Local Demo Mode:", err.message);
                     this.useCloud = false;
+                    badge.title = err.message;
                     badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap";
                     badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span> Local Sync`;
                 }
