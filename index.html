@@ -338,11 +338,16 @@
     <!-- Player Name Prompt Modal -->
     <div id="modalPlayerName" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm items-center justify-center p-4">
         <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-xl border border-slate-200">
-            <span class="text-xs font-bold uppercase tracking-wider text-indigo-600">Joining Room</span>
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-indigo-600">Joining Room</span>
+                <button id="btnCancelJoin" type="button" class="text-xs font-semibold text-slate-400 hover:text-slate-700 px-2 py-1 rounded-lg">
+                    &times; Cancel
+                </button>
+            </div>
             <h3 id="modalRoomCodeDisplay" class="text-2xl font-black text-slate-900 tracking-widest mt-0.5 mb-3">------</h3>
             <p class="text-sm text-slate-500 mb-4">Enter your name so other people in the meeting know who gets Bingo.</p>
-            <input id="inputPlayerName" type="text" placeholder="Your Name (e.g. Sarah M.)" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm font-semibold mb-4 focus:outline-none focus:ring-2 focus:ring-indigo-500">
-            <button id="btnConfirmJoin" type="button" class="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-sm transition">
+            <input id="inputPlayerName" type="text" autocomplete="name" placeholder="Your Name (e.g. Sarah M.)" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-base sm:text-sm font-semibold mb-4 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <button id="btnConfirmJoin" type="button" class="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold text-sm shadow-sm transition cursor-pointer">
                 Deal My Bingo Card
             </button>
         </div>
@@ -366,7 +371,7 @@
     </div>
 
     <!-- Toast Notification -->
-    <div id="toastNotification" class="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-sm font-semibold px-4 py-3 rounded-xl shadow-lg transition-all duration-300 opacity-0 translate-y-4 pointer-events-none">
+    <div id="toastNotification" class="fixed bottom-5 right-5 left-5 sm:left-auto z-[60] bg-slate-900 text-white text-sm font-semibold px-4 py-3 rounded-xl shadow-lg transition-all duration-300 opacity-0 translate-y-4 pointer-events-none text-center sm:text-left">
         Notification
     </div>
 
@@ -562,6 +567,7 @@
                 });
 
                 document.getElementById('btnConfirmJoin').addEventListener('click', () => this.confirmJoinRoom());
+                document.getElementById('btnCancelJoin').addEventListener('click', () => this.toggleModal('modalPlayerName', false));
                 document.getElementById('inputPlayerName').addEventListener('keydown', (e) => {
                     if (e.key === 'Enter') {
                         e.preventDefault();
@@ -911,48 +917,64 @@
                 const nameInput = document.getElementById('inputPlayerName').value.trim();
                 if (!nameInput) {
                     this.showToast("Please enter your name to join.");
+                    document.getElementById('inputPlayerName').focus();
                     return;
                 }
 
-                this.playerName = nameInput;
-                localStorage.setItem('bb_player_name', nameInput);
-                const code = this.pendingRoomCode;
+                const confirmBtn = document.getElementById('btnConfirmJoin');
+                confirmBtn.disabled = true;
+                confirmBtn.textContent = "Joining Room...";
 
-                const room = await this.fetchRoomData(code);
-                if (!room) {
-                    this.showToast(`Room "${code}" not found. Check the code and try again.`);
-                    return;
+                try {
+                    this.playerName = nameInput;
+                    localStorage.setItem('bb_player_name', nameInput);
+                    const code = (this.pendingRoomCode || '').trim().toUpperCase();
+
+                    const room = await this.fetchRoomData(code);
+                    if (!room) {
+                        if (!this.useCloud) {
+                            this.showToast("Cloud sync offline on this browser — check connection or disable Private Browsing.");
+                        } else {
+                            this.showToast(`Room "${code}" not found. Check the code and try again.`);
+                        }
+                        return;
+                    }
+
+                    const roomRound = room.round || 1;
+                    this.currentRound = roomRound;
+
+                    // Reuse existing card if rejoining the same room & same round
+                    if (room.players && room.players[this.playerId] && (room.players[this.playerId].round || 1) === roomRound) {
+                        this.myCard = room.players[this.playerId].card;
+                        this.markedIndices = new Set(room.players[this.playerId].marked || [12]);
+                    } else {
+                        this.myCard = this.generateUniqueCard(room.words);
+                        this.markedIndices = new Set([12]);
+                    }
+
+                    this.hasClaimedBingo = (room.winners || []).some(w => w.playerId === this.playerId);
+
+                    room.players = room.players || {};
+                    room.players[this.playerId] = {
+                        id: this.playerId,
+                        name: this.playerName,
+                        card: this.myCard,
+                        marked: Array.from(this.markedIndices),
+                        round: roomRound,
+                        joinedAt: Date.now()
+                    };
+
+                    await this.saveRoomData(code, room);
+                    this.toggleModal('modalPlayerName', false);
+                    this.trackJoinedRoom(code);
+                    this.enterGameRoom(code, room);
+                } catch (err) {
+                    console.error("Error joining room:", err);
+                    this.showToast(`Could not join room: ${err.message || 'Please try again.'}`);
+                } finally {
+                    confirmBtn.disabled = false;
+                    confirmBtn.textContent = "Deal My Bingo Card";
                 }
-
-                this.toggleModal('modalPlayerName', false);
-
-                const roomRound = room.round || 1;
-                this.currentRound = roomRound;
-
-                // Reuse existing card if rejoining the same room & same round
-                if (room.players && room.players[this.playerId] && (room.players[this.playerId].round || 1) === roomRound) {
-                    this.myCard = room.players[this.playerId].card;
-                    this.markedIndices = new Set(room.players[this.playerId].marked || [12]);
-                } else {
-                    this.myCard = this.generateUniqueCard(room.words);
-                    this.markedIndices = new Set([12]);
-                }
-
-                this.hasClaimedBingo = (room.winners || []).some(w => w.playerId === this.playerId);
-
-                room.players = room.players || {};
-                room.players[this.playerId] = {
-                    id: this.playerId,
-                    name: this.playerName,
-                    card: this.myCard,
-                    marked: Array.from(this.markedIndices),
-                    round: roomRound,
-                    joinedAt: Date.now()
-                };
-
-                await this.saveRoomData(code, room);
-                this.trackJoinedRoom(code);
-                this.enterGameRoom(code, room);
             }
 
             trackJoinedRoom(code) {
