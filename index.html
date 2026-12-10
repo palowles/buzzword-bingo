@@ -380,7 +380,26 @@
         // Import Firebase SDK modules
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, getDoc, updateDoc, deleteField, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { initializeFirestore, doc, setDoc, getDoc, updateDoc, deleteField, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Safe storage wrappers for iOS Safari Private Browsing / strict privacy modes
+        const safeStorage = {
+            get(key, fallback = null) {
+                try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+            },
+            set(key, val) {
+                try { localStorage.setItem(key, val); } catch { /* ignore */ }
+            },
+            getSession(key, fallback = null) {
+                try { return sessionStorage.getItem(key) ?? fallback; } catch { return fallback; }
+            },
+            setSession(key, val) {
+                try { sessionStorage.setItem(key, val); } catch { /* ignore */ }
+            },
+            removeSession(key) {
+                try { sessionStorage.removeItem(key); } catch { /* ignore */ }
+            }
+        };
 
         // ==========================================
         // DECK PRESETS
@@ -438,10 +457,10 @@
                 this.initPromise = null;
 
                 // Persistent Player Session ID
-                this.playerId = localStorage.getItem('bb_player_id') || ('p_' + Math.random().toString(36).substring(2, 10));
-                localStorage.setItem('bb_player_id', this.playerId);
+                this.playerId = safeStorage.get('bb_player_id') || ('p_' + Math.random().toString(36).substring(2, 10));
+                safeStorage.set('bb_player_id', this.playerId);
 
-                this.playerName = localStorage.getItem('bb_player_name') || '';
+                this.playerName = safeStorage.get('bb_player_name', '');
                 this.roomCode = null;
                 this.roomData = null;
                 this.unsubscribeRoom = null;
@@ -451,7 +470,7 @@
                 this.markedIndices = new Set([12]); // 12 is center FREE space
                 this.hasClaimedBingo = false;
                 this.currentRound = 1;
-                this.joinedRooms = new Set(JSON.parse(sessionStorage.getItem('bb_joined_rooms') || '[]'));
+                this.joinedRooms = new Set(JSON.parse(safeStorage.getSession('bb_joined_rooms', '[]')));
 
                 // Setup State
                 this.setupMode = 'online';
@@ -463,9 +482,10 @@
             async init() {
                 this.bindEvents();
                 this.renderWordEditor();
+                // Show join modal immediately if ?room= is in URL, while Firebase finishes connecting in background
+                this.checkUrlForRoom();
                 this.initPromise = this.initFirebase();
                 await this.initPromise;
-                this.checkUrlForRoom();
             }
 
             async initFirebase() {
@@ -484,13 +504,19 @@
 
                     const app = initializeApp(firebaseConfig);
                     this.auth = getAuth(app);
-                    this.db = getFirestore(app);
+                    // Force long polling for reliable Firestore connectivity on iOS Safari & cellular networks
+                    this.db = initializeFirestore(app, { experimentalForceLongPolling: true });
 
-                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                        await signInWithCustomToken(this.auth, __initial_auth_token);
-                    } else {
-                        await signInAnonymously(this.auth);
-                    }
+                    // Race auth against a 7-second timeout so iPhone Safari never hangs indefinitely
+                    const authPromise = (typeof __initial_auth_token !== 'undefined' && __initial_auth_token)
+                        ? signInWithCustomToken(this.auth, __initial_auth_token)
+                        : signInAnonymously(this.auth);
+
+                    const timeoutPromise = new Promise((_, reject) =>
+                        setTimeout(() => reject(new Error("Connection timed out on mobile network.")), 7000)
+                    );
+
+                    await Promise.race([authPromise, timeoutPromise]);
 
                     this.user = this.auth.currentUser;
                     this.useCloud = true;
@@ -809,42 +835,58 @@
                     return;
                 }
 
-                this.playerName = hostName;
-                localStorage.setItem('bb_player_name', hostName);
+                const launchBtn = document.getElementById('btnLaunchGame');
+                launchBtn.disabled = true;
+                launchBtn.textContent = "Launching Room...";
 
-                const winPattern = document.getElementById('selectWinPattern').value;
-                const winnerMode = document.getElementById('selectWinnerMode').value;
-                const code = this.generateRoomCode();
-
-                this.myCard = this.generateUniqueCard(this.customWords);
-                this.markedIndices = new Set([12]);
-                this.hasClaimedBingo = false;
-                this.currentRound = 1;
-
-                const initialRoomData = {
-                    code,
-                    hostId: this.playerId,
-                    words: this.customWords,
-                    winPattern,
-                    winnerMode,
-                    round: 1,
-                    createdAt: Date.now(),
-                    winners: [],
-                    players: {
-                        [this.playerId]: {
-                            id: this.playerId,
-                            name: this.playerName,
-                            card: this.myCard,
-                            marked: [12],
-                            round: 1,
-                            joinedAt: Date.now()
-                        }
+                try {
+                    if (this.initPromise) {
+                        await this.initPromise;
                     }
-                };
 
-                await this.saveRoomData(code, initialRoomData);
-                this.trackJoinedRoom(code);
-                this.enterGameRoom(code, initialRoomData);
+                    this.playerName = hostName;
+                    safeStorage.set('bb_player_name', hostName);
+
+                    const winPattern = document.getElementById('selectWinPattern').value;
+                    const winnerMode = document.getElementById('selectWinnerMode').value;
+                    const code = this.generateRoomCode();
+
+                    this.myCard = this.generateUniqueCard(this.customWords);
+                    this.markedIndices = new Set([12]);
+                    this.hasClaimedBingo = false;
+                    this.currentRound = 1;
+
+                    const initialRoomData = {
+                        code,
+                        hostId: this.playerId,
+                        words: this.customWords,
+                        winPattern,
+                        winnerMode,
+                        round: 1,
+                        createdAt: Date.now(),
+                        winners: [],
+                        players: {
+                            [this.playerId]: {
+                                id: this.playerId,
+                                name: this.playerName,
+                                card: this.myCard,
+                                marked: [12],
+                                round: 1,
+                                joinedAt: Date.now()
+                            }
+                        }
+                    };
+
+                    await this.saveRoomData(code, initialRoomData);
+                    this.trackJoinedRoom(code);
+                    this.enterGameRoom(code, initialRoomData);
+                } catch (err) {
+                    console.error("Error launching game:", err);
+                    this.showToast(`Could not launch room: ${err.message || 'Check your connection and try again.'}`);
+                } finally {
+                    launchBtn.disabled = false;
+                    launchBtn.textContent = "Launch Live Game Room";
+                }
             }
 
             generatePrintSheets() {
@@ -939,13 +981,13 @@
 
                 try {
                     this.playerName = nameInput;
-                    localStorage.setItem('bb_player_name', nameInput);
+                    safeStorage.set('bb_player_name', nameInput);
                     const code = (this.pendingRoomCode || '').trim().toUpperCase();
 
                     const room = await this.fetchRoomData(code);
                     if (!room) {
                         if (!this.useCloud) {
-                            this.showToast("Cloud sync offline on this browser — check connection or disable Private Browsing.");
+                            this.showToast("Cloud sync offline on this iPhone — check connection or disable Content Blockers.");
                         } else {
                             this.showToast(`Room "${code}" not found. Check the code and try again.`);
                         }
@@ -994,7 +1036,7 @@
             trackJoinedRoom(code) {
                 if (!code) return;
                 this.joinedRooms.add(code);
-                sessionStorage.setItem('bb_joined_rooms', JSON.stringify(Array.from(this.joinedRooms)));
+                safeStorage.setSession('bb_joined_rooms', JSON.stringify(Array.from(this.joinedRooms)));
             }
 
             async removePlayerFromRoom(code) {
@@ -1007,12 +1049,12 @@
                             [`players.${this.playerId}`]: deleteField()
                         });
                     } else {
-                        const raw = localStorage.getItem(`bb_room_${code}`);
+                        const raw = safeStorage.get(`bb_room_${code}`);
                         if (raw) {
                             const data = JSON.parse(raw);
                             if (data.players && data.players[this.playerId]) {
                                 delete data.players[this.playerId];
-                                localStorage.setItem(`bb_room_${code}`, JSON.stringify(data));
+                                safeStorage.set(`bb_room_${code}`, JSON.stringify(data));
                             }
                         }
                     }
@@ -1063,7 +1105,7 @@
                 this.roomCode = null;
                 this.roomData = null;
                 this.joinedRooms.clear();
-                sessionStorage.removeItem('bb_joined_rooms');
+                safeStorage.removeSession('bb_joined_rooms');
 
                 // Remove this player from all open rooms in parallel
                 await Promise.all(
@@ -1096,7 +1138,7 @@
                     const snap = await getDoc(roomRef);
                     return snap.exists() ? snap.data() : null;
                 } else {
-                    const raw = localStorage.getItem(`bb_room_${code}`);
+                    const raw = safeStorage.get(`bb_room_${code}`);
                     return raw ? JSON.parse(raw) : null;
                 }
             }
@@ -1107,7 +1149,7 @@
                     const roomRef = doc(this.db, 'artifacts', appId, 'public', 'data', 'rooms', code);
                     await setDoc(roomRef, data);
                 } else {
-                    localStorage.setItem(`bb_room_${code}`, JSON.stringify(data));
+                    safeStorage.set(`bb_room_${code}`, JSON.stringify(data));
                 }
             }
 
@@ -1123,7 +1165,7 @@
                     }
                     await updateDoc(roomRef, patch);
                 } else {
-                    const raw = localStorage.getItem(`bb_room_${code}`);
+                    const raw = safeStorage.get(`bb_room_${code}`);
                     if (raw) {
                         const data = JSON.parse(raw);
                         data.players = data.players || {};
@@ -1131,7 +1173,7 @@
                         if (winnersList !== null) {
                             data.winners = winnersList;
                         }
-                        localStorage.setItem(`bb_room_${code}`, JSON.stringify(data));
+                        safeStorage.set(`bb_room_${code}`, JSON.stringify(data));
                     }
                 }
             }
@@ -1150,7 +1192,7 @@
                 } else {
                     // Fallback polling for local same-browser testing across tabs
                     const interval = setInterval(() => {
-                        const raw = localStorage.getItem(`bb_room_${code}`);
+                        const raw = safeStorage.get(`bb_room_${code}`);
                         if (raw) {
                             this.handleIncomingRoomUpdate(JSON.parse(raw));
                         }
